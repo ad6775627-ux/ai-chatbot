@@ -1,66 +1,103 @@
-// Visual features only. No API calls or chat logic here.
-(() => {
-  const box = document.getElementById("chatBox");
-  const input = document.getElementById("userInput");
-  const themeSelect = document.getElementById("themeSelect");
-  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+let conversationId = localStorage.getItem("conversationId");
 
-  function decorate(el) {
-    el.classList.add("new");
-    if (!el.classList.contains("bot-message")) return;
+if (!conversationId) {
+  conversationId = Date.now().toString();
+  localStorage.setItem("conversationId", conversationId);
+}
 
-    if (el.textContent === "Thinking...") {
-      el.classList.add("typing");
-      el.setAttribute("aria-label", "Thinking");
-      el.append(...[1, 2, 3].map(() => document.createElement("i")));
+const chatForm = document.getElementById("chatForm");
+const userInput = document.getElementById("userInput");
+const chatBox = document.getElementById("chatBox");
+const newChatButton = document.getElementById("newChatButton");
+
+chatForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const message = userInput.value.trim();
+
+  if (!message) {
+    return;
+  }
+
+  addMessage(message, "user-message");
+  userInput.value = "";
+
+  const thinkingMessage = addMessage("Thinking...", "bot-message");
+
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        message: message,
+        conversationId: conversationId,
+      }),
+    });
+
+    const data = await response.json();
+
+    thinkingMessage.remove();
+
+    if (!response.ok) {
+      throw new Error(data.error || "API request failed");
+    }
+
+    addMessage(data.reply, "bot-message");
+  } catch (error) {
+    thinkingMessage.remove();
+    addMessage("Sorry, I could not get a response.", "bot-message");
+    console.error("Chat error:", error);
+  }
+});
+
+async function loadChatHistory() {
+  try {
+    const response = await fetch(
+      `/api/chats?conversationId=${conversationId}`
+    );
+
+    const chats = await response.json();
+
+    chatBox.innerHTML = "";
+
+    if (chats.length === 0) {
+      addMessage("Hello! How can I help you today?", "bot-message");
       return;
     }
 
-    const text = el.textContent;
-    const copy = document.createElement("button");
-    copy.type = "button";
-    copy.className = "copy";
-    copy.textContent = "Copy";
-    copy.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(text);
-        copy.textContent = "Copied";
-      } catch {
-        copy.textContent = "Couldn't copy";
-      }
-      setTimeout(() => (copy.textContent = "Copy"), 1500);
+    chats.forEach((chat) => {
+      addMessage(chat.userMessage, "user-message");
+      addMessage(chat.aiReply, "bot-message");
     });
-    el.append(copy);
+  } catch (error) {
+    console.error("History error:", error);
   }
+}
 
-  new MutationObserver((changes) => {
-    changes.forEach((change) =>
-      change.addedNodes.forEach((node) => {
-        if (node.classList?.contains("message")) decorate(node);
-      })
-    );
-    box.scrollTop = box.scrollHeight;
-  }).observe(box, { childList: true });
+function addMessage(text, className) {
+  const messageElement = document.createElement("div");
 
-  document.querySelectorAll(".chip").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      input.value = chip.textContent;
-      input.focus();
-    });
-  });
+  messageElement.className = `message ${className}`;
+  messageElement.textContent = text;
 
-  function applyTheme() {
-    let theme = themeSelect.value;
-    if (theme === "system") theme = darkQuery.matches ? "dark" : "light";
-    document.documentElement.dataset.theme = theme;
-  }
+  chatBox.appendChild(messageElement);
+  chatBox.scrollTop = chatBox.scrollHeight;
 
-  themeSelect.value = localStorage.getItem("theme") || "system";
-  applyTheme();
+  return messageElement;
+}
 
-  themeSelect.addEventListener("change", () => {
-    localStorage.setItem("theme", themeSelect.value);
-    applyTheme();
-  });
-  darkQuery.addEventListener("change", applyTheme);
-})();
+newChatButton.addEventListener("click", () => {
+  conversationId = Date.now().toString();
+
+  localStorage.setItem("conversationId", conversationId);
+
+  chatBox.innerHTML = "";
+
+  addMessage("Hello! How can I help you today?", "bot-message");
+
+  userInput.focus();
+});
+
+loadChatHistory();
